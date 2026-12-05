@@ -1,10 +1,12 @@
-﻿{%- comment -%}
-  Shopify Dawn Theme â€” Product Structured Data (JSON-LD)
-  Renders Schema.org Product markup for search engines and Google Merchant Center.
+{%- comment -%}
+  Shopify Dawn Theme — Product Structured Data (JSON-LD)
+  Variant-aware Schema.org Product markup with full multi-variant Offer array.
   Usage: {% render 'product-structured-data', product: product %}
 {%- endcomment -%}
 {%- liquid
-  assign featured_media = product.featured_media
+  assign current_variant = product.selected_or_first_available_variant
+  assign currency_code = cart.currency.iso_code | default: shop.currency
+  assign base_url = request.origin | default: shop.url
 -%}
 <script type="application/ld+json">
 {
@@ -12,22 +14,41 @@
   "@type": "Product",
   "name": {{ product.title | json }},
   "description": {{ product.description | strip_html | json }},
+  "url": {{ base_url | append: current_variant.url | json }},
+  "sku": {{ current_variant.sku | json }},
+  {%- if current_variant.barcode != blank -%}
+  "gtin": {{ current_variant.barcode | json }},
+  {%- endif -%}
   "brand": {
     "@type": "Brand",
     "name": {{ product.vendor | json }}
   },
-  {%- if featured_media -%}
+  {%- if product.featured_media -%}
   "image": [
-    {{ featured_media | image_url: width: 1200 | prepend: 'https:' | json }}
+    {{ product.featured_media | image_url: width: 1200 | prepend: 'https:' | json }}
   ],
   {%- endif -%}
-  "sku": {{ product.variants.first.sku | json }},
-  "offers": {
-    "@type": "Offer",
-    "price": "{{ product.price | divided_by: 100 }}",
-    "priceCurrency": {{ cart.currency.iso_code | json }},
-    "availability": "https://schema.org/InStock",
-    "url": {{ request.origin | append: product.url | json }}
-  }
+  "offers": [
+    {%- for variant in product.variants -%}
+      {%- liquid
+        assign variant_dollars = variant.price | divided_by: 100
+        assign variant_cents = variant.price | modulo: 100 | prepend: '00' | slice: -2, 2
+        assign variant_availability = 'https://schema.org/OutOfStock'
+        if variant.available
+          assign variant_availability = 'https://schema.org/InStock'
+        endif
+      -%}
+    {
+      "@type": "Offer",
+      "name": {{ variant.title | json }},
+      "sku": {{ variant.sku | json }},
+      "price": "{{ variant_dollars }}.{{ variant_cents }}",
+      "priceCurrency": {{ currency_code | json }},
+      "availability": {{ variant_availability | json }},
+      "itemCondition": "https://schema.org/NewCondition",
+      "url": {{ base_url | append: variant.url | json }}
+    }{% unless forloop.last %},{% endunless %}
+    {%- endfor -%}
+  ]
 }
 </script>
